@@ -6,3 +6,5 @@ uploads/
 *.db
 .venv/
 README.md
+*.log
+*.csv.tmp

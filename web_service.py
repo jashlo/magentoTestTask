@@ -1,5 +1,7 @@
 """Flask video service backed by PostgreSQL; intended to run under Apache/mod_wsgi."""
 import os
+import csv
+import io
 import re
 import time
 import subprocess
@@ -8,7 +10,7 @@ from pathlib import Path
 
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory, render_template_string
 from apply_zoom import process_video
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -62,6 +64,7 @@ def init_db():
                     cursor.execute("ALTER TABLE videos ADD COLUMN IF NOT EXISTS processed_file_path TEXT")
                     cursor.execute("ALTER TABLE videos ADD COLUMN IF NOT EXISTS processed_video_url TEXT")
                     cursor.execute("ALTER TABLE videos ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'uploaded'")
+                    cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
             return
         except psycopg2.Error as exc:
             last_error = exc
@@ -231,3 +234,111 @@ def list_videos():
 
 # mod_wsgi imports this module when Apache starts. Do not initialize a local SQLite DB.
 init_db()
+
+
+# --- Internship Task 3: company import and enrichment data API ---
+UPLOAD_COMPANIES_HTML = """<!doctype html>
+<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Import companies</title></head>
+<body><h1>Import companies CSV</h1>
+<form method=\"post\" action=\"/upload_companies\" enctype=\"multipart/form-data\">
+<input type=\"file\" name=\"file\" accept=\".csv,text/csv\" required>
+<button type=\"submit\">Upload CSV</button></form>
+<p><a href=\"/companies\">View companies (JSON)</a></p></body></html>"""
+
+COMPANY_COLUMNS = ("language", "country", "postcode", "city", "street", "house_no", "web")
+
+
+def _company_payload(row):
+    """Convert a database row to a JSON-safe dict."""
+    return dict(row)
+
+
+@app.get("/upload_companies")
+def upload_companies_form():
+    return render_template_string(UPLOAD_COMPANIES_HTML)
+
+
+@app.post("/upload_companies")
+def upload_companies_csv():
+    uploaded = request.files.get("file")
+    if uploaded is None or not uploaded.filename:
+        return jsonify({"error": "A CSV file field named 'file' is required."}), 400
+    try:
+        content = uploaded.stream.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return jsonify({"error": "CSV must use UTF-8 encoding."}), 400
+
+    reader = csv.DictReader(io.StringIO(content, newline=""), delimiter=";", quotechar='"')
+    required_headers = {"Company Name", "Web"}
+    if not reader.fieldnames or not required_headers.issubset(set(reader.fieldnames)):
+        return jsonify({"error": "CSV headers must include 'Company Name' and 'Web'."}), 400
+
+    imported = updated = total_rows = 0
+    connection = get_db_connection()
+    try:
+        with connection:
+            with connection.cursor() as cursor:
+                for row in reader:
+                    total_rows += 1
+                    company_name = (row.get("Company Name") or "").strip()
+                    if not company_name:
+                        continue
+                    values = {column: (row.get(header) or "").strip() or None for column, header in (
+                        ("language", "Language"), ("country", "Country"),
+                        ("postcode", "Postcode"), ("city", "City"),
+                        ("street", "Street"), ("house_no", "HouseNo"), ("web", "Web"))}
+                    cursor.execute("SELECT 1 FROM companies WHERE company_name=%s", (company_name,))
+                    existed = cursor.fetchone() is not None
+                    cursor.execute("""INSERT INTO companies
+                        (company_name, language, country, postcode, city, street, house_no, web)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                        ON CONFLICT (company_name) DO UPDATE SET
+                          language=EXCLUDED.language, country=EXCLUDED.country,
+                          postcode=EXCLUDED.postcode, city=EXCLUDED.city,
+                          street=EXCLUDED.street, house_no=EXCLUDED.house_no,
+                          web=EXCLUDED.web, updated_at=NOW()""",
+                        (company_name, values["language"], values["country"], values["postcode"],
+                         values["city"], values["street"], values["house_no"], values["web"]))
+                    if existed:
+                        updated += 1
+                    else:
+                        imported += 1
+    except Exception:
+        app.logger.exception("Company CSV import failed")
+        return jsonify({"error": "Could not import CSV. Check the file and database logs."}), 500
+    finally:
+        connection.close()
+    return jsonify({"imported": imported, "updated": updated, "total_rows": total_rows}), 200
+
+
+@app.get("/companies")
+def list_companies():
+    status_value = request.args.get("status")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            if status_value is None:
+                cursor.execute("SELECT * FROM companies ORDER BY id")
+            else:
+                try:
+                    status_code = int(status_value)
+                except ValueError:
+                    return jsonify({"error": "status must be an integer."}), 400
+                cursor.execute("SELECT * FROM companies WHERE status=%s ORDER BY id", (status_code,))
+            return jsonify([_company_payload(record) for record in cursor.fetchall()]), 200
+    finally:
+        connection.close()
+
+
+@app.get("/companies/<string:company_name>")
+def get_company(company_name):
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT * FROM companies WHERE company_name=%s", (company_name,))
+            record = cursor.fetchone()
+    finally:
+        connection.close()
+    if record is None:
+        return jsonify({"error": "Company not found.", "company_name": company_name}), 404
+    return jsonify(_company_payload(record)), 200
