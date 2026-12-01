@@ -1,10 +1,40 @@
+# Secrets and local configuration
 .env
+.env.*
+!.env.example
+
+# Python
 __pycache__/
 *.py[cod]
-video/
-uploads/
-*.db
+*.pyo
+.pytest_cache/
 .venv/
+venv/
+
+# Runtime data
+uploads/
+video/
+*.db
+*.sqlite
+*.sqlite3
+*.webm
+*.mp4
+
+# Browser agent output and profiles
+checkout_screenshots/
+results.json
+results-*.json
+cookies*.json
+storage_state*.json
+browser-profile/
+magento-agent-profile-*/
+
+# Editors / operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# User preference: do not add README files unless explicitly requested
 README.md
-*.log
-*.csv.tmp
+read.me

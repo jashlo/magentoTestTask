@@ -1,9 +1,19 @@
+# Never send secrets or local runtime artifacts into the Docker build context
+.env
+.env.*
+!.env.example
 .git
 .gitignore
-.env
-.venv
-__pycache__
+__pycache__/
 *.py[cod]
-video
-uploads
+.pytest_cache/
+.venv/
+venv/
+video/
+uploads/
 *.db
+*.sqlite
+*.sqlite3
+checkout_screenshots/
+results.json
+results-*.json
