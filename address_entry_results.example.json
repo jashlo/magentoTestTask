@@ -1,0 +1,16 @@
+[
+  {
+    "company_name": "Example Company (illustrative only)",
+    "status": "completed",
+    "video_path": "video/address-entry/Example_Company.webm",
+    "video_url": "http://127.0.0.1:8001/media/Example_Company.webm",
+    "address_source": "DB",
+    "country": "Deutschland",
+    "city_autofilled": true,
+    "street_suggested": true,
+    "extension_service_worker": "chrome-extension://example-id/service-worker.js",
+    "platform": "magento",
+    "cart": {"found": true, "in_cart": true, "summary_count": 1, "items_count": 1},
+    "error": null
+  }
+]

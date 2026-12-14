@@ -21,6 +21,10 @@ services:
 
   db:
     image: postgres:16
+    # The headed Task 5 runner executes on the host and connects to this DB.
+    # Bind only to loopback; do not expose PostgreSQL to the local network.
+    ports:
+      - "127.0.0.1:${DB_PUBLISH_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}

@@ -24,9 +24,11 @@ video/
 checkout_screenshots/
 results.json
 results-*.json
+address_entry_results.json
 cookies*.json
 storage_state*.json
 browser-profile/
+.qwf-chrome-profile/
 magento-agent-profile-*/
 
 # Editors / operating systems
